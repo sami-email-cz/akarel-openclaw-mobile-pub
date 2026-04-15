@@ -1,0 +1,25 @@
+# Copilot Instructions for OpenClaw Mobile
+
+- **App shape**: Expo Router app with three tabs ([app/(tabs)](app/(tabs))): Assistant chat ([app/(tabs)/index.tsx](app/(tabs)/index.tsx)), Brain/sessions ([app/(tabs)/brain.tsx](app/(tabs)/brain.tsx)), Settings ([app/(tabs)/explore.tsx](app/(tabs)/explore.tsx)). Root layout in [app/_layout.tsx](app/_layout.tsx) and tab layout in [app/(tabs)/_layout.tsx](app/(tabs)/_layout.tsx).
+- **Routing & paths**: File-based routing; TypeScript path alias `@/* -> ./*` (see [tsconfig.json](tsconfig.json)). Keep new modules under `services/`, `components/`, or `app/(tabs)` per existing patterns.
+- **Primary workflow**: `npm install` then `npx expo start` (scripts in [package.json](package.json)). Platform focus is iOS; Android unverified. Lint with `npm run lint`. No automated tests.
+- **Assistant chat flow** ([app/(tabs)/index.tsx](app/(tabs)/index.tsx)): Builds a Czech system prompt with TELOS profile and persona/future-mode toggles, then sends messages to `generateLLMResponse`. History is persisted via `loadChatHistory/saveChatHistory`; every 3rd message triggers `summarizeAndSave` to long-term memory. Slash commands: `/demo` (scenario with call overlay) and `/diag` (healthcheck + overlay test).
+- **AI action tags** (processed in `processAIResponse`):
+  - Calendar `[CALENDAR:title:YYYY-MM-DDTHH:mm:YYYY-MM-DDTHH:mm]` -> `createEvent`.
+  - Reminders `[REMINDER:text[:due]]` -> `createReminder`.
+  - Web `[SEARCH:query]` -> `searchWeb` + `formatSearchResultsForAI` (may attach first image).
+  - Weather `[WEATHER:loc]` -> `getCurrentWeather` + `formatWeatherForAI`.
+  - Finance context via `getWatchlistData` / `formatFinanceForAI`; widgets `[WIDGET:weather|finance|health:json]` allowed.
+  - Gmail: `[GMAIL_SIGNIN]`, `[GMAIL_SIGNOUT]`, `[GMAIL_SEARCH:query]`, `[GMAIL_MSG:id]` -> functions in [services/gmail.ts](services/gmail.ts).
+  - Comms: WhatsApp `[WHATSAPP:phone:text]`, WhatsApp call `[CALL:phone]`, dialer `[CALL_NATIVE:phone]`, SMS composer `[SMS:phone:text]`, server iMessage `[IMSG:phone:text]`.
+  - Agent overlay `[CALL_AGENT:text]` starts in-app call (auto TTS + listen loop). Keep these tokens exact when extending behavior.
+- **Context aggregation** (`loadContext` in chat): pulls health summary + 7-day history, upcoming calendar, reminders, weather, and watchlist finance; formats via `format*ForAI` helpers before injecting into system prompt.
+- **Voice pipeline**: `voiceEngine` handlers drive recording state; TTS via `expo-speech`. `AgentCallOverlay` manages call lifecycle—respect `resolveCall`, `speakCall`, `startCallListening/stopCallListening` when modifying call logic to avoid dangling timers/mic sessions.
+- **Images**: ImagePicker accepts gallery images; vision calls send base64 `image_url` alongside user text. Historical images are not re-sent in context.
+- **Brain tab** ([app/(tabs)/brain.tsx](app/(tabs)/brain.tsx)): Save current chat to sessions via `addSessionFromMessages`; reload sets `OPENCLAW_CHAT_HISTORY_REFRESH` flag (AsyncStorage) so Assistant re-hydrates on focus. Also lists memories (`memoryService`) and scheduled notifications, with cancellation via `cancelScheduledNotificationsByIds`.
+- **Settings tab** ([app/(tabs)/explore.tsx](app/(tabs)/explore.tsx)): Reads/writes secure settings (`saveSettings/getSettings` in [services/settings.ts](services/settings.ts)): provider (OpenAI/Azure), model/url/deployment/version, search keys (Tavily/Google), executionMode, watchlist, voice engine type, STT/TTS providers + Azure endpoints/keys, personality/futureMode, Rohlik MCP creds. Also shows usage stats, last AI request, Gmail status, and schedules daily call/movement notifications.
+- **Gmail integration** ([services/gmail.ts](services/gmail.ts)): PKCE OAuth via expo-auth-session; requires `EXPO_PUBLIC_GOOGLE_CLIENT_ID` or `expo.extra.googleClientId`. Tokens stored in secure store (`storage-safe`). Scope is `gmail.readonly`; no send API. `ensureGmailAccessToken` auto-refreshes with refresh token.
+- **Notifications**: Uses `expo-notifications`; call overlay notification and movement tips scheduled in Settings, listed/cancelled in Brain. Always register for permissions before scheduling.
+- **Data/storage**: Secure values via `storage-safe` (SecureStore). AsyncStorage for chat history and refresh flags. Finance/watchlist and health/calendar/reminders rely on platform permissions—handle missing permissions gracefully.
+- **Conventions**: Keep UX/text in Czech (emojis welcome). Preserve persona tags (`neutral`, `petr-ludwig`, `saturnin`, `syndikat-saturnin`) and future-mode flag in prompts. Maintain bracketed action tokens so downstream handlers work. Avoid breaking `messageCount`-based memory summarization.
+- **When adding new integrations**: Prefer new modules under `services/`, expose formatted strings for AI via `format*ForAI`, and add action tokens parsed in `processAIResponse`. Ensure any long-running voice/notification flows clean up timers/listeners to avoid stuck mic sessions.
